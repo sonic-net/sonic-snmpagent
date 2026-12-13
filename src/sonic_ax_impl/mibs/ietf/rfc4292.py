@@ -6,6 +6,7 @@ from ax_interface import MIBMeta, ValueType, MIBUpdater, SubtreeMIBEntry
 from ax_interface.util import ip2byte_tuple
 from bisect import bisect_right
 from sonic_py_common import multi_asic
+from swsscommon import swsscommon
 
 class RouteUpdater(MIBUpdater):
     def __init__(self):
@@ -66,9 +67,11 @@ class RouteUpdater(MIBUpdater):
             # For single-asic platform, front_ns will be empty list.
             if front_ns and db_conn.namespace not in front_ns:
                 continue
-            port_table = multi_asic.get_table_for_asic(
-                multi_asic.PORT_CFG_DB_TABLE, db_conn.namespace, use_tcp=False
+            config_db = swsscommon.ConfigDBConnector(
+                use_unix_socket_path=True, namespace=db_conn.namespace
             )
+            config_db.connect()
+            port_table = config_db.get_table(multi_asic.PORT_CFG_DB_TABLE)
             ent = db_conn.get_all(mibs.APPL_DB, route_str, blocking=False)
             if not ent:
                 continue

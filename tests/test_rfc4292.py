@@ -7,6 +7,7 @@ else:
     import mock
 
 
+import tests.mock_tables.multi_asic
 from sonic_ax_impl.mibs.ietf.rfc4292 import RouteUpdater
 
 class TestRouteUpdater(TestCase):
