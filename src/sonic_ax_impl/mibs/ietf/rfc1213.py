@@ -96,7 +96,7 @@ class ArpUpdater(MIBUpdater):
         if if_index is None: return
 
         mactuple = mac_decimals(mac)
-        machex = ''.join(chr(b) for b in mactuple)
+        machex = bytes(mactuple)
         # if MAC is all zero
         #if not any(mac): continue
 
