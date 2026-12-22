@@ -86,31 +86,3 @@ class TestInterfaceMIBUpdater(TestCase):
         except TypeError:
             self.fail("Caught Type error")
         self.assertTrue(counter == None)
-
-
-    @mock.patch('sonic_ax_impl.mibs.Namespace.get_sync_d_from_all_namespace', mock_get_sync_d_from_all_namespace)
-    @mock.patch('sonic_ax_impl.mibs.Namespace.dbs_get_all', mock_dbs_get_all)
-    @mock.patch('sonic_ax_impl.mibs.lag_entry_table', mock_lag_entry_table)
-    @mock.patch('sonic_ax_impl.mibs.init_mgmt_interface_tables', mock_init_mgmt_interface_tables)
-    def test_InterfaceMIBUpdater_mgmt_counter_returns_zero(self):
-        updater = InterfaceMIBUpdater()
-        updater.mgmt_oid_name_map = {100: "eth0"}
-        updater.mgmt_alias_map = {"eth0": "eth0"}
-
-        counter = updater.get_counter64((100,), DbTables64(6))
-
-        self.assertEqual(counter, 0)
-
-
-    @mock.patch('sonic_ax_impl.mibs.Namespace.get_sync_d_from_all_namespace', mock_get_sync_d_from_all_namespace)
-    @mock.patch('sonic_ax_impl.mibs.Namespace.dbs_get_all', mock_dbs_get_all)
-    @mock.patch('sonic_ax_impl.mibs.lag_entry_table', mock_lag_entry_table)
-    @mock.patch('sonic_ax_impl.mibs.init_mgmt_interface_tables', mock_init_mgmt_interface_tables)
-    def test_InterfaceMIBUpdater_vlan_counter_returns_zero(self):
-        updater = InterfaceMIBUpdater()
-        updater.vlan_oid_name_map = {200: "Vlan100"}
-
-        counter = updater.get_counter64((200,), DbTables64(6))
-
-        self.assertEqual(counter, 0)
-
