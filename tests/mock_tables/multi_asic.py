@@ -3,6 +3,7 @@ import json
 
 import tests.mock_tables.dbconnector
 from sonic_py_common import multi_asic
+from swsscommon import swsscommon
 from swsssdk import SonicDBConfig
 
 
@@ -35,23 +36,28 @@ def mock_is_port_channel_internal(port_channel, namespace=None):
     else:
         return True if port_channel in int_port_channel else False
 
-def mock_get_port_table_for_asic(namespace=None):
-    if namespace is not None:
-        fname = os.path.join(INPUT_DIR, namespace, 'config_db.json')
-    else:
-        fname = os.path.join(INPUT_DIR, 'config_db.json')
-    port_table = {}
-    db = {}
-    with open(fname) as f:
-        db = json.load(f)
-    for k in db:
-        if 'PORT_TABLE' in k:
-            new_key = k[len('PORT_TABLE:'):]
-            port_table[new_key] = db[k]
-    return port_table
+
+class MockConfigDBConnector:
+    def __init__(self, use_unix_socket_path=False, namespace=''):
+        assert use_unix_socket_path
+        self.namespace = namespace or ''
+        self.connected = False
+
+    def connect(self):
+        self.connected = True
+
+    def get_table(self, table):
+        assert self.connected
+        assert table == multi_asic.PORT_CFG_DB_TABLE
+        fname = os.path.join(INPUT_DIR, self.namespace, 'config_db.json')
+        prefix = 'PORT_TABLE:'
+        with open(fname) as f:
+            db = json.load(f)
+        return {key[len(prefix):]: value for key, value in db.items() if key.startswith(prefix)}
+
 
 multi_asic.get_num_asics = mock_get_num_asics
 multi_asic.is_multi_asic = mock_is_multi_asic
 multi_asic.get_all_namespaces = mock_get_all_namespaces
 multi_asic.is_port_channel_internal = mock_is_port_channel_internal
-multi_asic.get_port_table_for_asic = mock_get_port_table_for_asic
+swsscommon.ConfigDBConnector = MockConfigDBConnector
