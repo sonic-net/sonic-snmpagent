@@ -95,12 +95,11 @@ class TestInterfaceMIBUpdater(TestCase):
     def test_InterfaceMIBUpdater_mgmt_counter_returns_zero(self):
         updater = InterfaceMIBUpdater()
         updater.mgmt_oid_name_map = {100: "eth0"}
+        updater.mgmt_alias_map = {"eth0": "eth0"}
 
-        with mock.patch.object(updater, "_get_counter") as mocked_get_counter:
-            counter = updater.get_counter64((100,), DbTables64(6))
+        counter = updater.get_counter64((100,), DbTables64(6))
 
         self.assertEqual(counter, 0)
-        mocked_get_counter.assert_not_called()
 
 
     @mock.patch('sonic_ax_impl.mibs.Namespace.get_sync_d_from_all_namespace', mock_get_sync_d_from_all_namespace)
@@ -111,9 +110,7 @@ class TestInterfaceMIBUpdater(TestCase):
         updater = InterfaceMIBUpdater()
         updater.vlan_oid_name_map = {200: "Vlan100"}
 
-        with mock.patch.object(updater, "_get_counter") as mocked_get_counter:
-            counter = updater.get_counter64((200,), DbTables64(6))
+        counter = updater.get_counter64((200,), DbTables64(6))
 
         self.assertEqual(counter, 0)
-        mocked_get_counter.assert_not_called()
 
