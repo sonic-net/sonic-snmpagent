@@ -162,76 +162,213 @@ class TestNextHopUpdaterRedisException(TestCase):
             self.fail("Caught Type error")
         self.assertTrue(counter == None)
 
+
 class TestNetmaskUpdater(TestCase):
-    @mock.patch("sonic_ax_impl.mibs.Namespace.init_namespace_dbs", return_value="mock_db_conn")
-    @mock.patch('sonic_ax_impl.mibs.get_index_from_str', return_value=1)
-    @mock.patch('ax_interface.util.ip2byte_tuple', side_effect=lambda ip: tuple(map(int, ip.split('.'))))
-    def test_update_netmask_info(self, mock_ip2byte, mock_get_index, mock_namespace):
+
+    @mock.patch(
+        "sonic_ax_impl.mibs.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.get_index_from_str",
+        return_value=1
+    )
+    def test_update_netmask_info(self, mock_get_index, mock_namespace):
         updater = NetmaskUpdater()
         updater._update_netmask_info("eth0", "192.168.1.1/24")
 
         expected_key = (4, 192, 168, 1, 1)
+        expected_oid = (
+            1, 3, 6, 1, 2, 1, 4, 32, 1, 5,
+            1, 1, 4, 192, 168, 1, 0, 24
+        )
+
         self.assertIn(expected_key, updater.netmask_map)
         self.assertIn(expected_key, updater.netmask_list)
+        self.assertEqual(updater.netmask_map[expected_key], expected_oid)
 
-    @mock.patch("ax_interface.util.ip2byte_tuple", side_effect=lambda ip: tuple(map(int, ip.split('.'))))
-    @mock.patch("sonic_ax_impl.mibs.get_index_from_str", return_value=2)
-    @mock.patch("sonic_ax_impl.mibs.ietf.rfc1213.Namespace.init_namespace_dbs", return_value="mock_db_conn")
-    @mock.patch("sonic_ax_impl.mibs.ietf.rfc1213.os.popen")
-    def test_update_data(self, mock_popen, mock_init_ns, mock_get_index, mock_ip2byte):
-        mock_dbs_keys = mock.MagicMock(return_value=[
-            "INTF_TABLE:Eth0:192.168.1.1/24",
-            "INTF_TABLE:Docker0:10.0.0.1/8"
-        ])
-        mock_init_ns.return_value = "mock_db_conn"
+    @mock.patch(
+        "sonic_ax_impl.mibs.get_index_from_str",
+        return_value=2
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.Namespace.dbs_keys"
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.subprocess.run"
+    )
+    def test_update_data(
+        self, mock_run, mock_dbs_keys, mock_init_ns, mock_get_index
+    ):
+        mock_dbs_keys.return_value = [
+            "INTF_TABLE:Ethernet0:192.168.1.1/24",
+            "INTF_TABLE:docker0:10.0.0.1/8"
+        ]
 
-        with mock.patch("sonic_ax_impl.mibs.ietf.rfc1213.Namespace.dbs_keys", mock_dbs_keys):
-            def popen_side_effect(cmd):
-                mock_proc = MagicMock()
-                if "Eth0" in cmd and "print $2" in cmd:
-                    mock_proc.read.return_value = "192.168.1.1/24\n"
-                elif "docker0" in cmd and "print $2" in cmd:
-                    mock_proc.read.return_value = "172.17.0.1/24\n"
-                elif "docker0" in cmd and "print $4" in cmd:
-                    mock_proc.read.return_value = "172.17.255.255/24\n"
-                else:
-                    mock_proc.read.return_value = "192.168.1.1/24\n"
-                return mock_proc
+        def run_side_effect(cmd, **kwargs):
+            result = MagicMock()
 
-            mock_popen.side_effect = popen_side_effect
+            if cmd[-1] == "eth0":
+                result.stdout = "2: eth0: <UP> inet 172.16.1.1/24"
+            elif cmd[-1] == "docker0":
+                result.stdout = (
+                    "3: docker0: <UP> inet 172.17.0.1/24 "
+                    "brd 172.17.255.255"
+                )
 
-            updater = NetmaskUpdater()
-            updater.update_data()
+            return result
 
-            self.assertGreater(len(updater.netmask_map), 0)
-            self.assertTrue(all(isinstance(k, tuple) for k in updater.netmask_list))
+        mock_run.side_effect = run_side_effect
 
-    def test_get_next(self):
         updater = NetmaskUpdater()
-        updater.netmask_list = [(4, 10, 0, 0, 1), (4, 192, 168, 1, 1), (4, 192, 168, 1, 2)]
-        self.assertEqual(updater.get_next((4, 10, 0, 0, 1)), (4, 192, 168, 1, 1))
-        self.assertEqual(updater.get_next((4, 192, 168, 1, 2)), None)
+        updater.update_data()
 
-    @mock.patch('sonic_ax_impl.mibs.get_index_from_str', return_value=1)
-    @mock.patch('ax_interface.util.ip2byte_tuple', side_effect=lambda ip: tuple(map(int, ip.split('.'))))
-    def test_update_netmask_info_invalid_ip(self, mock_ip2byte, mock_get_index):
+        expected_keys = [
+            (4, 192, 168, 1, 1),
+            (4, 10, 0, 0, 1),
+            (4, 172, 16, 1, 1),
+            (4, 172, 17, 0, 1)
+        ]
+
+        for key in expected_keys:
+            self.assertIn(key, updater.netmask_map)
+
+        self.assertEqual(len(updater.netmask_list), 4)
+        self.assertEqual(
+            updater.netmask_list,
+            sorted(updater.netmask_list)
+        )
+
+        # Verify generated OID for Ethernet0.
+        self.assertEqual(
+            updater.netmask_map[(4, 192, 168, 1, 1)],
+            (
+                1, 3, 6, 1, 2, 1, 4, 32, 1, 5,
+                2, 1, 4, 192, 168, 1, 0, 24
+            )
+        )
+
+        # Verify network address and prefix length.
+        self.assertEqual(
+            updater.netmask_map[(4, 10, 0, 0, 1)][13:],
+            (10, 0, 0, 0, 8)
+        )
+
+        self.assertEqual(
+            updater.netmask_map[(4, 172, 17, 0, 1)][13:],
+            (172, 17, 0, 0, 24)
+        )
+
+        mock_run.assert_any_call(
+            ["ip", "addr", "show", "eth0"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+
+        mock_run.assert_any_call(
+            ["ip", "addr", "show", "docker0"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+
+    @mock.patch(
+        "sonic_ax_impl.mibs.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    def test_get_next(self, mock_namespace):
+        updater = NetmaskUpdater()
+        updater.netmask_list = [
+            (4, 10, 0, 0, 1),
+            (4, 192, 168, 1, 1),
+            (4, 192, 168, 1, 2)
+        ]
+
+        self.assertEqual(
+            updater.get_next((4, 10, 0, 0, 1)),
+            (4, 192, 168, 1, 1)
+        )
+        self.assertIsNone(
+            updater.get_next((4, 192, 168, 1, 2))
+        )
+
+    @mock.patch(
+        "sonic_ax_impl.mibs.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.get_index_from_str",
+        return_value=1
+    )
+    def test_update_netmask_info_invalid_ip(
+        self, mock_get_index, mock_namespace
+    ):
         updater = NetmaskUpdater()
 
-        # IP missing prefix length
+        # IP missing prefix length.
         updater._update_netmask_info("eth0", "192.168.1.1")
         self.assertEqual(len(updater.netmask_map), 0)
         self.assertEqual(len(updater.netmask_list), 0)
 
-        # Malformed IP
+        # Malformed IPv4 address.
         updater._update_netmask_info("eth0", "300.168.1.1/24")
         self.assertEqual(len(updater.netmask_map), 0)
         self.assertEqual(len(updater.netmask_list), 0)
 
-    @mock.patch("sonic_ax_impl.mibs.ietf.rfc1213.os.popen", side_effect=OSError("popen failed"))
-    def test_update_data_popen_fail(self, mock_popen):
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.subprocess.run",
+        side_effect=OSError("subprocess failed")
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.Namespace.dbs_keys",
+        return_value=[]
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.ietf.rfc1213.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    def test_update_data_subprocess_fail(
+        self, mock_init_ns, mock_dbs_keys, mock_run
+    ):
         updater = NetmaskUpdater()
-        # Should handle popen failure gracefully without exception
-        updater.update_data()
+
+        with self.assertRaisesRegex(OSError, "subprocess failed"):
+            updater.update_data()
+
+        mock_run.assert_called_once_with(
+            ["ip", "addr", "show", "eth0"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+
         self.assertEqual(len(updater.netmask_map), 0)
         self.assertEqual(len(updater.netmask_list), 0)
+
+    @mock.patch(
+        "sonic_ax_impl.mibs.Namespace.init_namespace_dbs",
+        return_value="mock_db_conn"
+    )
+    @mock.patch(
+        "sonic_ax_impl.mibs.get_index_from_str",
+        return_value=1
+    )
+    def test_update_netmask_info_duplicate(
+        self, mock_get_index, mock_namespace
+    ):
+        updater = NetmaskUpdater()
+
+        updater._update_netmask_info("eth0", "192.168.1.1/24")
+        updater._update_netmask_info("eth0", "192.168.1.1/24")
+
+        expected_key = (4, 192, 168, 1, 1)
+
+        self.assertEqual(len(updater.netmask_list), 1)
+        self.assertEqual(len(updater.netmask_map), 1)
+        self.assertIn(expected_key, updater.netmask_map)
 

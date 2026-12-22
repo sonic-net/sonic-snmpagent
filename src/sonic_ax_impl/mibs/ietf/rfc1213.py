@@ -190,55 +190,55 @@ class NetmaskUpdater(MIBUpdater):
         self.netmask_list = []
 
     def _update_netmask_info(self, dev, ip):
-        if ip is None: return
+        """
+        Update the netmask cache for an interface IPv4 address.
 
-        if_index = mibs.get_index_from_str(dev)
-        if if_index is None: return
+        :param dev: Interface name.
+        :param ip: IPv4 address with prefix length.
+        """
+        if not ip or '/' not in ip:
+            return
 
         try:
-           netip = ipaddress.ip_network(ip, False)
-        except (ValueError, ipaddress.AddressValueError):
-           return
+            interface = ipaddress.IPv4Interface(ip)
+        except ValueError:
+            return
 
-        netip = str(netip)
+        if_index = mibs.get_index_from_str(dev)
+        if if_index is None:
+            return
 
-        if '/' in ip:
-          netmask = ip.split('/')[1]
-        else:
-         mibs.logger.warning("IP '%s' missing prefix length for dev '%s'", ip, dev)
-         return
+        iptuple = tuple(interface.ip.packed)
+        netiptuple = tuple(interface.network.network_address.packed)
+        prefix_len = interface.network.prefixlen
 
-        netmask = int(netmask)
-        ip = ip.split('/')[0]
-        netip = netip.split('/')[0]
-
-        netiptuple = ip2byte_tuple(netip)
-        iptuple = ip2byte_tuple(ip)
         subid = (4,) + iptuple
-
-        # Create map between subid and OID
         oid_tuple = (1, 3, 6, 1, 2, 1, 4, 32, 1, 5)
-        self.netmask_map[subid] = oid_tuple + (if_index,) + (1, 4)  + netiptuple + (netmask,)
-        self.netmask_list.append(subid)
+
+        self.netmask_map[subid] = (
+            oid_tuple + (if_index, 1, 4) + netiptuple + (prefix_len,)
+        )
+
+        if subid not in self.netmask_list:
+            self.netmask_list.append(subid)
 
     def update_data(self):
+        """
+        Update the netmask cache using interface information from APPL_DB
+        and IP addresses assigned to eth0 and docker0 interfaces.
+        """
+
         self.netmask_map = {}
         self.netmask_list = []
 
         interfaces = Namespace.dbs_keys(self.db_conn, mibs.APPL_DB, "INTF_TABLE:*")
         for interface in interfaces:
-            eth_table_prefix = re.search(
-                r"INTF_TABLE:([A-Za-z][A-Za-z0-9]+):([0-9./]+)",
-                interface
-            )
-            if eth_table_prefix is None:
+            match = re.match(r"^INTF_TABLE:([^:]+):([^:]+)$", interface)
+            if match is None:
                 continue
 
-            dev = eth_table_prefix.group().split(':')[1]
-            ip = eth_table_prefix.group().split(':')[2]
-
-            if "." in ip:
-                self._update_netmask_info(dev, ip)
+            dev, ip = match.groups()
+            self._update_netmask_info(dev, ip)
 
         result = subprocess.run(
             ["ip", "addr", "show", "eth0"],
@@ -247,9 +247,10 @@ class NetmaskUpdater(MIBUpdater):
             check=False
         )
 
-        match = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", result.stdout)
-        mgmt_ip = match.group(1) if match else ""
-        if mgmt_ip:
+        for mgmt_ip in re.findall(
+            r"\binet\s+(\d+\.\d+\.\d+\.\d+/\d+)",
+            result.stdout
+        ):
             self._update_netmask_info("eth0", mgmt_ip)
 
         result = subprocess.run(
@@ -259,22 +260,32 @@ class NetmaskUpdater(MIBUpdater):
             check=False
         )
 
-        match = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", result.stdout)
-        docker_inet = match.group(1) if match else ""
-        if docker_inet:
-            self._update_netmask_info("docker0", docker_inet)
-
-        match = re.search(r"brd (\d+\.\d+\.\d+\.\d+)", result.stdout)
-        docker_brd = match.group(1) if match else ""
-        if docker_brd:
-            self._update_netmask_info("docker0", docker_brd)
+        match = re.search(
+            r"\binet\s+(\d+\.\d+\.\d+\.\d+/\d+)",
+            result.stdout
+        )
+        if match:
+            self._update_netmask_info("docker0", match.group(1))
 
         self.netmask_list.sort()
 
     def get_netmask_oid(self, sub_id):
-        return self.netmask_map.get(sub_id, None)
+        """
+        Retrieve the netmask OID corresponding to the given sub-identifier.
+
+        :param sub_id: The 1-based sub-identifier query.
+        :return: The netmask OID if found, otherwise None.
+        """
+        return self.netmask_map.get(sub_id)
 
     def get_next(self, sub_id):
+        """
+        Retrieve the next available netmask sub-identifier.
+
+        :param sub_id: The 1-based sub-identifier query.
+        :return: The next sub-identifier, or None if no subsequent entry exists.
+        """
+
         right = bisect_right(self.netmask_list, sub_id)
         if right >= len(self.netmask_list):
             return None
