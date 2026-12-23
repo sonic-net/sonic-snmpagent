@@ -43,3 +43,22 @@ class TestFdbUpdater(TestCase):
 
                 # check re-init
                 connect_namespace_dbs.assert_called()
+
+class TestDbVlanLookup(TestCase):
+
+    def test_dbs_get_vlan_id_from_bvid_uses_exact_hget(self):
+        db_conn = mock.MagicMock()
+        db_conn.get.return_value = "1001"
+
+        vlan_id = sonic_ax_impl.mibs.Namespace.dbs_get_vlan_id_from_bvid(
+            [db_conn], "oid:0x26000000001954"
+        )
+
+        self.assertEqual(vlan_id, "1001")
+        db_conn.connect.assert_called_once_with("ASIC_DB")
+        db_conn.keys.assert_not_called()
+        db_conn.get.assert_called_once_with(
+            "ASIC_DB",
+            "ASIC_STATE:SAI_OBJECT_TYPE_VLAN:oid:0x26000000001954",
+            "SAI_VLAN_ATTR_VLAN_ID"
+        )

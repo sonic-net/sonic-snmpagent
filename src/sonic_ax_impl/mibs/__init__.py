@@ -725,9 +725,11 @@ class Namespace:
 
     @staticmethod
     def dbs_get_vlan_id_from_bvid(dbs, bvid):
+        # Exact-key HGET; KEYS would scan all of ASIC_DB (every route entry) per lookup.
+        key = "ASIC_STATE:SAI_OBJECT_TYPE_VLAN:" + bvid
         for db_conn in Namespace.get_non_host_dbs(dbs):
             db_conn.connect('ASIC_DB')
-            vlan_obj = db_conn.keys('ASIC_DB', "ASIC_STATE:SAI_OBJECT_TYPE_VLAN:" + bvid)
-            if vlan_obj is not None:
-                return port_util.get_vlan_id_from_bvid(db_conn, bvid)
+            vlan_id = db_conn.get('ASIC_DB', key, 'SAI_VLAN_ATTR_VLAN_ID')
+            if vlan_id is not None:
+                return vlan_id
         return None
