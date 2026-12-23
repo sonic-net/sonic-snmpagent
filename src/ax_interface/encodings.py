@@ -149,9 +149,11 @@ class OctetString(namedtuple('_OctetString', ('length', 'string', 'padding'))):
 
     @classmethod
     def from_string(cls, string):
-        length = len(string)
-        _string = bytes(string, 'latin-1') if type(string) is str else string
-        return cls(length, _string, util.pad4bytes(len(_string)))
+        # swsscommon decodes DB values as UTF-8 with 'surrogateescape', so this gives back the bytes in the DB.
+        # Pass bytes for binary values.
+        _string = string.encode('utf-8', 'surrogateescape') if type(string) is str else string
+        length = len(_string)
+        return cls(length, _string, util.pad4bytes(length))
 
     def to_bytes(self, endianness):
         fmt = endianness + 'L{}s{}s'.format(self.length, util.pad4(self.length))

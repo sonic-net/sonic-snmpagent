@@ -79,6 +79,37 @@ class TestPDUEncodings(TestCase):
             string_from_str
         )
 
+    def test_octet_string_ascii(self):
+        string_from_str = OctetString.from_string('Ethernet0')
+        self.assertEqual(string_from_str, OctetString(9, b'Ethernet0', b'\x00' * 3))
+        self.assertEqual(string_from_str.to_bytes('!'), b'\x00\x00\x00\x09Ethernet0\x00\x00\x00')
+
+    def test_octet_string_bytes(self):
+        mac = b'\x52\x54\x00\xd0\xa0\x8c'
+        self.assertEqual(OctetString.from_string(mac), OctetString(6, mac, b'\x00' * 2))
+
+    def test_octet_string_utf8(self):
+        # (str from the DB, bytes in the DB): latin-1 range, outside latin-1, and invalid UTF-8
+        # ("\xff\xff" and "\xdcff\xdcff" from https://github.com/sonic-net/sonic-snmpagent/issues/239)
+        for s, b in [('Caf\u00e9', b'Caf\xc3\xa9'),
+                     ('Gen\u2122', b'Gen\xe2\x84\xa2'),
+                     ('\udcff\udcff', b'\xff\xff'),
+                     ('\udcdcff\udcdcff', b'\xdcff\xdcff')]:
+            with self.subTest(string=s):
+                string_from_str = OctetString.from_string(s)
+                self.assertEqual(string_from_str.string, b)
+                self.assertEqual(string_from_str.length, len(b))
+                self.assertEqual(string_from_str.size, 4 + len(b) + len(string_from_str.padding))
+                self.assertEqual(OctetString.from_bytes(string_from_str.to_bytes('!'), '!'), string_from_str)
+
+    def test_value_representation_octet_string_utf8(self):
+        alias = 'Uplink \u2192 Spine1 (r\u00e9seau)'
+        vr = ValueRepresentation.from_typecast(constants.ValueType.OCTET_STRING, (1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 18, 1),
+                                               alias)
+        self.assertEqual(vr.data.string, b'Uplink \xe2\x86\x92 Spine1 (r\xc3\xa9seau)')
+        self.assertEqual(vr.data.length, 27)
+        self.assertEqual(ValueRepresentation.from_bytes(vr.to_bytes('!'), '!'), vr)  # roundtrip
+
     def test_search_range(self):
         oid_start = ObjectIdentifier(4, 2, 0, 0, (1, 1, 1, 0))
         oid_end = ObjectIdentifier(0, 0, 0, 0, ())
