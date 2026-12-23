@@ -1,6 +1,9 @@
+import os
+import re
 import ipaddress
 import python_arptable
 import socket
+import subprocess
 from enum import unique, Enum
 from bisect import bisect_right
 
@@ -179,15 +182,129 @@ class NextHopUpdater(MIBUpdater):
 
         return self.route_list[right]
 
+class NetmaskUpdater(MIBUpdater):
+    def __init__(self):
+        super().__init__()
+        self.db_conn = Namespace.init_namespace_dbs()
+        self.netmask_map = {}
+        self.netmask_list = []
+
+    def _update_netmask_info(self, dev, ip):
+        """
+        Update the netmask cache for an interface IPv4 address.
+
+        :param dev: Interface name.
+        :param ip: IPv4 address with prefix length.
+        """
+        if not ip or '/' not in ip:
+            return
+
+        try:
+            interface = ipaddress.IPv4Interface(ip)
+        except ValueError:
+            return
+
+        if_index = mibs.get_index_from_str(dev)
+        if if_index is None:
+            return
+
+        iptuple = tuple(interface.ip.packed)
+        netiptuple = tuple(interface.network.network_address.packed)
+        prefix_len = interface.network.prefixlen
+
+        subid = (4,) + iptuple
+        oid_tuple = (1, 3, 6, 1, 2, 1, 4, 32, 1, 5)
+
+        self.netmask_map[subid] = (
+            oid_tuple + (if_index, 1, 4) + netiptuple + (prefix_len,)
+        )
+
+        if subid not in self.netmask_list:
+            self.netmask_list.append(subid)
+
+    def update_data(self):
+        """
+        Update the netmask cache using interface information from APPL_DB
+        and IP addresses assigned to eth0 and docker0 interfaces.
+        """
+
+        self.netmask_map = {}
+        self.netmask_list = []
+
+        interfaces = Namespace.dbs_keys(self.db_conn, mibs.APPL_DB, "INTF_TABLE:*")
+        for interface in interfaces:
+            match = re.match(r"^INTF_TABLE:([^:]+):([^:]+)$", interface)
+            if match is None:
+                continue
+
+            dev, ip = match.groups()
+            self._update_netmask_info(dev, ip)
+
+        result = subprocess.run(
+            ["ip", "addr", "show", "eth0"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+
+        for mgmt_ip in re.findall(
+            r"\binet\s+(\d+\.\d+\.\d+\.\d+/\d+)",
+            result.stdout
+        ):
+            self._update_netmask_info("eth0", mgmt_ip)
+
+        result = subprocess.run(
+            ["ip", "addr", "show", "docker0"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+
+        match = re.search(
+            r"\binet\s+(\d+\.\d+\.\d+\.\d+/\d+)",
+            result.stdout
+        )
+        if match:
+            self._update_netmask_info("docker0", match.group(1))
+
+        self.netmask_list.sort()
+
+    def get_netmask_oid(self, sub_id):
+        """
+        Retrieve the netmask OID corresponding to the given sub-identifier.
+
+        :param sub_id: The 1-based sub-identifier query.
+        :return: The netmask OID if found, otherwise None.
+        """
+        return self.netmask_map.get(sub_id)
+
+    def get_next(self, sub_id):
+        """
+        Retrieve the next available netmask sub-identifier.
+
+        :param sub_id: The 1-based sub-identifier query.
+        :return: The next sub-identifier, or None if no subsequent entry exists.
+        """
+
+        right = bisect_right(self.netmask_list, sub_id)
+        if right >= len(self.netmask_list):
+            return None
+
+        return self.netmask_list[right]
+
 class IpMib(metaclass=MIBMeta, prefix='.1.3.6.1.2.1.4'):
     arp_updater = ArpUpdater()
     nexthop_updater = NextHopUpdater()
+    netmask_updater = NetmaskUpdater()
 
     ipRouteNextHop = \
         SubtreeMIBEntry('21.1.7', nexthop_updater, ValueType.IP_ADDRESS, nexthop_updater.nexthop)
 
     ipNetToMediaPhysAddress = \
         SubtreeMIBEntry('22.1.2', arp_updater, ValueType.OCTET_STRING, arp_updater.arp_dest)
+
+    ipNetToNetMask = \
+        SubtreeMIBEntry('34.1.5.1', netmask_updater, ValueType.OBJECT_IDENTIFIER, netmask_updater.get_netmask_oid)
 
 class InterfacesUpdater(MIBUpdater):
 
@@ -398,6 +515,7 @@ class InterfacesUpdater(MIBUpdater):
             # TODO: mgmt counters not available through SNMP right now
             # COUNTERS DB does not have support for generic linux (mgmt) interface counters
             return 0
+
         elif oid in self.oid_lag_name_map:
             counter_value = 0
             # Sum the values of this counter for all ports in the LAG.

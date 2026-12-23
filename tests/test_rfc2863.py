@@ -86,4 +86,3 @@ class TestInterfaceMIBUpdater(TestCase):
         except TypeError:
             self.fail("Caught Type error")
         self.assertTrue(counter == None)
-
