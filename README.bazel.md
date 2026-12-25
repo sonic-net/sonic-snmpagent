@@ -18,7 +18,8 @@ runtime for an Ubuntu host. CI runs inside the pinned Trixie container.
 The wheel preserves setup.py's package selection, package data, version,
 Requires-Dist and empty `high_perf` extra. Add new Python files under `src/`;
 Bazel selects them directly, and CI compares the complete wheel with setup.py.
-Update both definitions when changing package metadata or install destinations.
+Runtime requirements are listed once, in `install-requirements.txt`, which both read.
+Update both definitions when changing other package metadata or install destinations.
 The install TAR has no native ELF files, so it needs no debug-symbol TAR.
 
 Production applications supply the existing SWSS Common binding and

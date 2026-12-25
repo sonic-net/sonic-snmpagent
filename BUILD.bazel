@@ -48,10 +48,7 @@ py_wheel(
     extra_requires = {"high_perf": []},
     license = "Apache 2.0",
     python_tag = "py3",
-    requires = [
-        "psutil>=4.0",
-        "python_arptable>=0.0.1",
-    ],
+    requires_file = "install-requirements.txt",
     strip_path_prefixes = ["src"],
     version = "2.1.0",
     deps = [":wheel_payload"],
@@ -81,6 +78,7 @@ filegroup(
         ],
     ) + [
         "LICENSE",
+        "install-requirements.txt",
         "pytest.ini",
         "setup.cfg",
         "setup.py",
