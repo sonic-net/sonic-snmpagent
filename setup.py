@@ -1,9 +1,10 @@
+import os
+
 from setuptools import setup, find_packages
 
-dependencies = [
-    'psutil>=4.0',
-    'python_arptable>=0.0.1',
-]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'install-requirements.txt')) as f:
+    lines = [line.partition('#')[0].strip() for line in f]
+dependencies = [line for line in lines if line]
 
 test_deps = [
     'mockredispy>=2.9.3',
